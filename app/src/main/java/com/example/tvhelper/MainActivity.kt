@@ -69,21 +69,13 @@ class MainActivity : AppCompatActivity() {
             executor.execute { prepare(platform, status, instructions) }
         }
 
-        pickTeamplayBtn.setOnClickListener {
-            startPick(PICK_TEAMPLAY)
-        }
-
-        pickTelevizoBtn.setOnClickListener {
-            startPick(PICK_TELEVIZO)
-        }
+        pickTeamplayBtn.setOnClickListener { startPick(PICK_TEAMPLAY) }
+        pickTelevizoBtn.setOnClickListener { startPick(PICK_TELEVIZO) }
+        addShareFileBtn.setOnClickListener { startPick(PICK_SHARE_FILE) }
 
         shareFolderBtn.setOnClickListener {
             val dir = File(filesDir, "share").apply { mkdirs() }
             status.text = "Папка обмена:\n${dir.absolutePath}\nАдрес: http://${getLocalIpAddress()}:8008/share/"
-        }
-
-        addShareFileBtn.setOnClickListener {
-            startPick(PICK_SHARE_FILE)
         }
 
         proxyBtn.setOnClickListener {
@@ -119,6 +111,7 @@ class MainActivity : AppCompatActivity() {
                 val workDir = File(filesDir, "server").apply { mkdirs() }
                 val shareDir = File(filesDir, "share").apply { mkdirs() }
 
+                var handled = true
                 when (requestCode) {
                     PICK_TEAMPLAY -> copyTo(srcUri, File(workDir, "teamplay.apk"))
                     PICK_TELEVIZO -> copyTo(srcUri, File(workDir, "televizo.apk"))
@@ -126,15 +119,17 @@ class MainActivity : AppCompatActivity() {
                         val name = queryDisplayName(srcUri) ?: "file_${System.currentTimeMillis()}"
                         copyTo(srcUri, File(shareDir, name))
                     }
-                    else -> return
+                    else -> handled = false
                 }
 
-                runOnUiThread {
-                    val ip = getLocalIpAddress()
-                    findViewById<TextView>(R.id.status).text = when (requestCode) {
-                        PICK_TEAMPLAY -> "teamplay.apk сохранён.\nhttp://$ip:8008/teamplay.apk"
-                        PICK_TELEVIZO -> "televizo.apk сохранён.\nhttp://$ip:8008/televizo.apk"
-                        else -> "Файл добавлен в /share/\nhttp://$ip:8008/share/"
+                if (handled) {
+                    runOnUiThread {
+                        val ip = getLocalIpAddress()
+                        findViewById<TextView>(R.id.status).text = when (requestCode) {
+                            PICK_TEAMPLAY -> "teamplay.apk сохранён.\nhttp://$ip:8008/teamplay.apk"
+                            PICK_TELEVIZO -> "televizo.apk сохранён.\nhttp://$ip:8008/televizo.apk"
+                            else -> "Файл добавлен в /share/\nhttp://$ip:8008/share/"
+                        }
                     }
                 }
             } catch (e: Exception) {
