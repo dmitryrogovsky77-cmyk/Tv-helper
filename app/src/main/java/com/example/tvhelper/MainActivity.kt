@@ -70,19 +70,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         pickTeamplayBtn.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/vnd.android.package-archive"
-            }
-            startActivityForResult(intent, PICK_TEAMPLAY)
+            startPick(PICK_TEAMPLAY)
         }
 
         pickTelevizoBtn.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/vnd.android.package-archive"
-            }
-            startActivityForResult(intent, PICK_TELEVIZO)
+            startPick(PICK_TELEVIZO)
         }
 
         shareFolderBtn.setOnClickListener {
@@ -91,11 +83,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         addShareFileBtn.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-            }
-            startActivityForResult(intent, PICK_SHARE_FILE)
+            startPick(PICK_SHARE_FILE)
         }
 
         proxyBtn.setOnClickListener {
@@ -113,38 +101,40 @@ class MainActivity : AppCompatActivity() {
         updateQr(getLocalIpAddress())
     }
 
+    private fun startPick(requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (requestCode == PICK_SHARE_FILE) "*/*" else "application/vnd.android.package-archive"
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data?.data == null) return
         val srcUri = data.data!!
 
-        val destName = when (requestCode) {
-            PICK_TEAMPLAY -> "teamplay.apk"
-            PICK_TELEVIZO -> "televizo.apk"
-            PICK_SHARE_FILE -> null
-            else -> return
-        }
-
         executor.execute {
             try {
                 val workDir = File(filesDir, "server").apply { mkdirs() }
                 val shareDir = File(filesDir, "share").apply { mkdirs() }
-                val dest = if (destName != null) {
-                    File(workDir, destName)
-                } else {
-                    val displayName = queryDisplayName(srcUri) ?: "file_${System.currentTimeMillis()}"
-                    File(shareDir, displayName)
+
+                when (requestCode) {
+                    PICK_TEAMPLAY -> copyTo(srcUri, File(workDir, "teamplay.apk"))
+                    PICK_TELEVIZO -> copyTo(srcUri, File(workDir, "televizo.apk"))
+                    PICK_SHARE_FILE -> {
+                        val name = queryDisplayName(srcUri) ?: "file_${System.currentTimeMillis()}"
+                        copyTo(srcUri, File(shareDir, name))
+                    }
+                    else -> return
                 }
-                contentResolver.openInputStream(srcUri)?.use { input ->
-                    dest.outputStream().use { output -> input.copyTo(output) }
-                }
+
                 runOnUiThread {
-                    if (destName != null) {
-                        findViewById<TextView>(R.id.status).text =
-                            "$destName сохранён.\nhttp://${getLocalIpAddress()}:8008/$destName"
-                    } else {
-                        findViewById<TextView>(R.id.status).text =
-                            "Файл добавлен в обмен: ${dest.name}\nhttp://${getLocalIpAddress()}:8008/share/${dest.name}"
+                    val ip = getLocalIpAddress()
+                    findViewById<TextView>(R.id.status).text = when (requestCode) {
+                        PICK_TEAMPLAY -> "teamplay.apk сохранён.\nhttp://$ip:8008/teamplay.apk"
+                        PICK_TELEVIZO -> "televizo.apk сохранён.\nhttp://$ip:8008/televizo.apk"
+                        else -> "Файл добавлен в /share/\nhttp://$ip:8008/share/"
                     }
                 }
             } catch (e: Exception) {
@@ -152,6 +142,12 @@ class MainActivity : AppCompatActivity() {
                     findViewById<TextView>(R.id.status).text = "Ошибка: ${e.message}"
                 }
             }
+        }
+    }
+
+    private fun copyTo(srcUri: Uri, dest: File) {
+        contentResolver.openInputStream(srcUri)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
         }
     }
 
@@ -194,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             Platform.SAMSUNG_ORSAY ->
                 "Samsung Orsay (2011–2014):\n1) Smart Hub → develop (000000) → IP Setting → $ip\n2) Синхронизация приложений → запустите MSX.\n3) На телефоне: Прокси ВКЛ.\n4) В MSX Start Parameter: http://$ip:8008/teamplay/menu.json\n5) Open TeamPlay → введите код.\nЗапасной путь: OTTPlayer → http://$ip:8008/playlist.m3u"
             Platform.SAMSUNG_TIZEN ->
-                "Samsung Tizen:\n1) Установите MSX из магазина.\n2) Start Parameter: teamplay.city:8888 (или teamplay.city).\n3) При ошибке HTTPS: прокси ВКЛ и локальный адрес http://$ip:8008/teamplay/menu.json"
+                "Samsung Tizen:\n1) Установите MSX из магазина.\n2) Start Parameter: teamplay.city:8888 (или teamplay.city).\n3) При ошибке HTTPS: прокси ВКЛ и http://$ip:8008/teamplay/menu.json"
             Platform.LG_WEBOS ->
                 "LG webOS:\n1) MSX из LG Content Store.\n2) Start Parameter: teamplay.city:8888.\n3) При ошибке HTTPS: прокси ВКЛ и http://$ip:8008/teamplay/menu.json"
             Platform.UNIVERSAL ->
@@ -233,11 +229,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 Platform.ANDROID_TV -> {
-                    val apkTeam = File(workDir, "teamplay.apk")
-                    val apkTele = File(workDir, "televizo.apk")
                     startServer(workDir)
                     runOnUiThread {
-                        status.text = "Android TV:\nhttp://$ip:8008/teamplay.apk\nhttp://$ip:8008/televizo.apk\n(если APK нет — выберите кнопками)"
+                        status.text = "Android TV:\nhttp://$ip:8008/teamplay.apk\nhttp://$ip:8008/televizo.apk"
                         instructions.text = getInstructions(platform, ip)
                     }
                 }
@@ -251,9 +245,7 @@ class MainActivity : AppCompatActivity() {
                 Platform.UNIVERSAL -> {
                     val m3u = File(workDir, "playlist.m3u")
                     if (!m3u.exists() || m3u.length() == 0L) {
-                        try {
-                            download("https://teamplay.city/msx/menu.json", m3u)
-                        } catch (_: Exception) {}
+                        try { download("https://teamplay.city/msx/menu.json", m3u) } catch (_: Exception) {}
                     }
                     startServer(workDir)
                     runOnUiThread {
