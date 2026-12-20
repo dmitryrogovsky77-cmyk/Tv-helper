@@ -20,17 +20,7 @@ class WebServer(
         logTimeDrift(session)
         val uri = session.uri.trimStart('/')
 
-        if (proxyEnabled() && (
-                uri.contains("menu.json") ||
-                uri.contains("teamplay") ||
-                uri.contains("msx") ||
-                uri.contains("start.json") ||
-                uri.contains("auth") ||
-                uri.contains("code") ||
-                uri.contains("player.json") ||
-                uri.contains("menu-localized")
-            )
-        ) {
+        if (proxyEnabled()) {
             return proxy(session)
         }
 
@@ -65,10 +55,11 @@ class WebServer(
     private fun proxy(session: IHTTPSession): Response {
         return try {
             val path = session.uri.trimStart('/')
-            val cleanPath = path
-                .substringAfter("teamplay/")
-                .substringAfter("msx/")
-                .substringAfter("city/")
+            val cleanPath = when {
+                path.startsWith("teamplay/") -> path.removePrefix("teamplay/")
+                path.startsWith("msx/") -> path.removePrefix("msx/")
+                else -> path
+            }
             val target = "https://teamplay.city/msx/$cleanPath"
 
             val builder = Request.Builder()
@@ -86,10 +77,9 @@ class WebServer(
 
             client.newCall(builder.build()).execute().use { resp ->
                 var respBody = resp.body?.string() ?: ""
-                respBody = respBody.replace(
-                    "https://teamplay.city",
-                    "http://${localIp()}:8008"
-                )
+                respBody = respBody
+                    .replace("https://teamplay.city", "http://${localIp()}:8008/teamplay")
+                    .replace("http://teamplay.city", "http://${localIp()}:8008/teamplay")
                 val contentType = resp.header("Content-Type") ?: "application/json"
                 newFixedLengthResponse(
                     Response.Status.OK,
