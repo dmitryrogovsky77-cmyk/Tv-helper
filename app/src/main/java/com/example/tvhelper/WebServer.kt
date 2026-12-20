@@ -19,7 +19,6 @@ class WebServer(
         logTimeDrift(session)
         val uri = session.uri.trimStart('/')
 
-        // Проксируем ВСЁ, что относится к регистрации/меню TeamPlay, только когда прокси включён
         if (proxyEnabled() && (
                 uri.contains("menu.json") ||
                 uri.contains("teamplay") ||
@@ -64,7 +63,10 @@ class WebServer(
             val cleanPath = path.substringAfter("teamplay/").substringAfter("msx/")
             val target = "https://teamplay.xyz/msx/$cleanPath"
 
-            val builder = Request.Builder().url(target)
+            val builder = Request.Builder()
+                .url(target)
+                .header("Connection", "close")
+
             if (session.method == Method.POST) {
                 val postData = HashMap<String, String>()
                 session.parseBody(postData)
