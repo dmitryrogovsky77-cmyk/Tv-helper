@@ -66,6 +66,11 @@ class WebServer(
         name.endsWith(".m3u") || name.endsWith(".m3u8") -> "audio/x-mpegurl"
         name.endsWith(".json") -> "application/json"
         name.endsWith(".html") -> "text/html"
+        name.endsWith(".js") -> "application/javascript"
+        name.endsWith(".css") -> "text/css"
+        name.endsWith(".svg") -> "image/svg+xml"
+        name.endsWith(".png") -> "image/png"
+        name.endsWith(".jpg") || name.endsWith(".jpeg") -> "image/jpeg"
         else -> "application/octet-stream"
     }
 
@@ -84,17 +89,11 @@ class WebServer(
     private fun proxy(session: IHTTPSession): Response {
         return try {
             val path = session.uri.trimStart('/')
-            val cleanPath = when {
-                path == "teamplay" || path == "teamplay/" -> ""
-                path.startsWith("teamplay/") -> path.removePrefix("teamplay/")
-                path.startsWith("msx/") -> path.removePrefix("msx/")
-                else -> path
-            }
 
-            val target = if (cleanPath.isEmpty()) {
-                "https://teamplay.city/"
-            } else {
-                "https://teamplay.city/msx/$cleanPath"
+            val target = when {
+                path == "teamplay" || path == "teamplay/" -> "https://teamplay.city/"
+                path.startsWith("teamplay/") -> "https://teamplay.city/" + path.removePrefix("teamplay/")
+                else -> "https://teamplay.city/$path"
             }
 
             val builder = Request.Builder()
@@ -114,10 +113,9 @@ class WebServer(
                 var respBody = resp.body?.string() ?: ""
                 val base = "http://${localIp()}:8008"
                 respBody = respBody
-                    .replace("link:https://teamplay.city/", "link:$base/teamplay/")
                     .replace("https://teamplay.city", "$base/teamplay")
                     .replace("http://teamplay.city", "$base/teamplay")
-                val contentType = resp.header("Content-Type") ?: "application/json"
+                val contentType = resp.header("Content-Type") ?: "application/octet-stream"
                 newFixedLengthResponse(Response.Status.OK, contentType, respBody)
             }
         } catch (e: Exception) {
