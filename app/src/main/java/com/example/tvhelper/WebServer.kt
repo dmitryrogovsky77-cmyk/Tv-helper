@@ -11,6 +11,7 @@ import java.util.Locale
 class WebServer(
     port: Int,
     private val root: File,
+    private val shareDir: File,
     private val client: OkHttpClient,
     private val proxyEnabled: () -> Boolean,
     private val localIp: () -> String
@@ -19,6 +20,10 @@ class WebServer(
     override fun serve(session: IHTTPSession): Response {
         logTimeDrift(session)
         val uri = session.uri.trimStart('/')
+
+        if (uri.startsWith("share")) {
+            return serveShare(uri)
+        }
 
         if (proxyEnabled()) {
             return proxy(session)
@@ -29,15 +34,39 @@ class WebServer(
             return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
         }
 
-        val mime = when {
-            file.name.endsWith(".xml") -> "application/xml"
-            file.name.endsWith(".zip") -> "application/zip"
-            file.name.endsWith(".apk") -> "application/vnd.android.package-archive"
-            file.name.endsWith(".m3u") || file.name.endsWith(".m3u8") -> "audio/x-mpegurl"
-            else -> "application/octet-stream"
+        return newChunkedResponse(Response.Status.OK, mimeOf(file.name), file.inputStream())
+    }
+
+    private fun serveShare(uri: String): Response {
+        if (uri == "share" || uri == "share/") {
+            val files = shareDir.listFiles()?.sortedBy { it.name } ?: emptyList()
+            val html = buildString {
+                append("<html><head><meta charset='utf-8'><title>TV Helper Share</title></head><body>")
+                append("<h2>Файлы в обмене</h2><ul>")
+                for (f in files) {
+                    append("<li><a href='/share/${f.name}'>${f.name}</a></li>")
+                }
+                append("</ul></body></html>")
+            }
+            return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
         }
 
-        return newChunkedResponse(Response.Status.OK, mime, file.inputStream())
+        val name = uri.removePrefix("share/")
+        val file = File(shareDir, name)
+        if (!file.exists() || !file.canonicalPath.startsWith(shareDir.canonicalPath)) {
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
+        }
+        return newChunkedResponse(Response.Status.OK, mimeOf(file.name), file.inputStream())
+    }
+
+    private fun mimeOf(name: String): String = when {
+        name.endsWith(".xml") -> "application/xml"
+        name.endsWith(".zip") -> "application/zip"
+        name.endsWith(".apk") -> "application/vnd.android.package-archive"
+        name.endsWith(".m3u") || name.endsWith(".m3u8") -> "audio/x-mpegurl"
+        name.endsWith(".json") -> "application/json"
+        name.endsWith(".html") -> "text/html"
+        else -> "application/octet-stream"
     }
 
     private fun logTimeDrift(session: IHTTPSession) {
@@ -77,15 +106,13 @@ class WebServer(
 
             client.newCall(builder.build()).execute().use { resp ->
                 var respBody = resp.body?.string() ?: ""
+                val base = "http://${localIp()}:8008"
                 respBody = respBody
-                    .replace("https://teamplay.city", "http://${localIp()}:8008/teamplay")
-                    .replace("http://teamplay.city", "http://${localIp()}:8008/teamplay")
+                    .replace("link:https://teamplay.city/", "link:$base/teamplay/player-localized.json?lang=ru")
+                    .replace("https://teamplay.city", "$base/teamplay")
+                    .replace("http://teamplay.city", "$base/teamplay")
                 val contentType = resp.header("Content-Type") ?: "application/json"
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    contentType,
-                    respBody
-                )
+                newFixedLengthResponse(Response.Status.OK, contentType, respBody)
             }
         } catch (e: Exception) {
             newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Proxy ex: ${e.message}")
