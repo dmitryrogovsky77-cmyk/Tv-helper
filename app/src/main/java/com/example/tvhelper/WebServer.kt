@@ -89,12 +89,7 @@ class WebServer(
     private fun proxy(session: IHTTPSession): Response {
         return try {
             val path = session.uri.trimStart('/')
-
-            val target = when {
-                path == "teamplay" || path == "teamplay/" -> "https://teamplay.city/"
-                path.startsWith("teamplay/") -> "https://teamplay.city/" + path.removePrefix("teamplay/")
-                else -> "https://teamplay.city/$path"
-            }
+            val target = "https://teamplay.city/$path"
 
             val builder = Request.Builder()
                 .url(target)
@@ -112,9 +107,18 @@ class WebServer(
             client.newCall(builder.build()).execute().use { resp ->
                 var respBody = resp.body?.string() ?: ""
                 val base = "http://${localIp()}:8008"
+
+                // 1) заменяем все ссылки на локальный HTTP
                 respBody = respBody
-                    .replace("https://teamplay.city", "$base/teamplay")
-                    .replace("http://teamplay.city", "$base/teamplay")
+                    .replace("https://teamplay.city", base)
+                    .replace("http://teamplay.city", base)
+
+                // 2) вырезаем проверку apiBaseUrl must use HTTPS
+                respBody = respBody
+                    .replace("apiBaseUrl must use HTTPS", "")
+                    .replace("apiBaseUrl must use HTTPS", "")
+                    .replace("must use HTTPS", "")
+
                 val contentType = resp.header("Content-Type") ?: "application/octet-stream"
                 newFixedLengthResponse(Response.Status.OK, contentType, respBody)
             }
