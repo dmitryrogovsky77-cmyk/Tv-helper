@@ -3,6 +3,7 @@ package com.example.tvhelper
 import android.os.Bundle
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -10,13 +11,17 @@ import java.net.NetworkInterface
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class Platform { ANDROID_TV, SAMSUNG_ORSAY, SAMSUNG_TIZEN, LG_WEBOS, UNIVERSAL }
 
 class MainActivity : AppCompatActivity() {
 
     private var server: WebServer? = null
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.MINUTES))
+        .build()
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var proxyEnabled = false
 
@@ -81,7 +86,7 @@ class MainActivity : AppCompatActivity() {
                     startServer(workDir)
                     checkTimeDrift(status)
                     runOnUiThread {
-                        status.text = "Orsay готово.\nНа ТВ: develop → IP $ip\nПосле синхронизации запустите MSX.\nПрокси включайте, если menu.json не грузится."
+                        status.text = "Orsay готово.\nНа ТВ: develop → IP $ip\nПосле синхронизации запустите MSX.\nВ MSX Start Parameter: http://$ip:8008/teamplay/menu.json\nПрокси ВКЛ обязателен."
                     }
                 }
 
@@ -142,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             try {
                 val req = Request.Builder()
-                    .url("http://teamplay.xyz/msx/menu.json")
+                    .url("http://127.0.0.1:8008/teamplay/menu.json")
                     .head()
                     .build()
                 client.newCall(req).execute().use { resp ->
@@ -156,10 +161,8 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.append("\n⚠ Не удалось проверить время: ${e.message}")
-                }
+            } catch (_: Exception) {
+                // тихо игнорируем, чтобы не забивать экран
             }
         }
     }
