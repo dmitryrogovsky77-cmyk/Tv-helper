@@ -12,7 +12,8 @@ class WebServer(
     port: Int,
     private val root: File,
     private val client: OkHttpClient,
-    private val proxyEnabled: () -> Boolean
+    private val proxyEnabled: () -> Boolean,
+    private val localIp: () -> String
 ) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
@@ -25,7 +26,9 @@ class WebServer(
                 uri.contains("msx") ||
                 uri.contains("start.json") ||
                 uri.contains("auth") ||
-                uri.contains("code")
+                uri.contains("code") ||
+                uri.contains("player.json") ||
+                uri.contains("menu-localized")
             )
         ) {
             return proxy(session)
@@ -82,7 +85,11 @@ class WebServer(
             }
 
             client.newCall(builder.build()).execute().use { resp ->
-                val respBody = resp.body?.string() ?: ""
+                var respBody = resp.body?.string() ?: ""
+                respBody = respBody.replace(
+                    "https://teamplay.city",
+                    "http://${localIp()}:8008"
+                )
                 val contentType = resp.header("Content-Type") ?: "application/json"
                 newFixedLengthResponse(
                     Response.Status.OK,
