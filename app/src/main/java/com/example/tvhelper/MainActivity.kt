@@ -84,7 +84,6 @@ class MainActivity : AppCompatActivity() {
                     """.trimIndent()
                     File(workDir, "widgetlist.xml").writeText(xml)
                     startServer(workDir)
-                    checkTimeDrift(status)
                     runOnUiThread {
                         status.text = "Orsay готово.\nНа ТВ: develop → IP $ip\nПосле синхронизации запустите MSX.\nВ MSX Start Parameter: http://$ip:8008/teamplay/menu.json\nПрокси ВКЛ обязателен."
                     }
@@ -99,7 +98,6 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                     startServer(workDir)
-                    checkTimeDrift(status)
                     runOnUiThread {
                         status.text = "Android TV: на ТВ откройте\nhttp://$ip:8008/televizo.apk"
                     }
@@ -107,7 +105,6 @@ class MainActivity : AppCompatActivity() {
 
                 Platform.SAMSUNG_TIZEN -> {
                     startServer(workDir)
-                    checkTimeDrift(status)
                     runOnUiThread {
                         status.text = "Tizen: установка через Tizen Studio. Сервер: IP $ip:8008"
                     }
@@ -115,7 +112,6 @@ class MainActivity : AppCompatActivity() {
 
                 Platform.LG_WEBOS -> {
                     startServer(workDir)
-                    checkTimeDrift(status)
                     runOnUiThread {
                         status.text = "LG webOS: Developer Mode, IP $ip. Сервер: порт 8008."
                     }
@@ -124,10 +120,9 @@ class MainActivity : AppCompatActivity() {
                 Platform.UNIVERSAL -> {
                     val m3u = File(workDir, "playlist.m3u")
                     if (!m3u.exists() || m3u.length() == 0L) {
-                        download("https://teamplay.xyz/msx/menu.json", m3u)
+                        download("https://teamplay.city/msx/menu.json", m3u)
                     }
                     startServer(workDir)
-                    checkTimeDrift(status)
                     runOnUiThread {
                         status.text = "Универсально: http://$ip:8008/playlist.m3u"
                     }
@@ -140,31 +135,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startServer(workDir: File) {
         server?.stop()
-        server = WebServer(8008, workDir, client) { proxyEnabled }.also { it.start() }
-    }
-
-    private fun checkTimeDrift(status: TextView) {
-        executor.execute {
-            try {
-                val req = Request.Builder()
-                    .url("http://127.0.0.1:8008/teamplay/menu.json")
-                    .head()
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    val dateHeader = resp.header("Date") ?: return@use
-                    val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US)
-                    val serverTime = fmt.parse(dateHeader)?.time ?: return@use
-                    val diffMin = (System.currentTimeMillis() - serverTime) / 60000
-                    if (kotlin.math.abs(diffMin) > 5) {
-                        runOnUiThread {
-                            status.append("\n⚠ Время отличается на $diffMin мин. Проверьте часы на ТВ/телефоне.")
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-                // тихо игнорируем, чтобы не забивать экран
-            }
-        }
+        server = WebServer(8008, workDir, client, { proxyEnabled }, { getLocalIpAddress() }).also { it.start() }
     }
 
     private fun download(url: String, dest: File) {
