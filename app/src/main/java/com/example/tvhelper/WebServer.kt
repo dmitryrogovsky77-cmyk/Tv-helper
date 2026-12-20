@@ -3,6 +3,7 @@ package com.example.tvhelper
 import fi.iki.elonen.NanoHTTPD
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -18,8 +19,15 @@ class WebServer(
         logTimeDrift(session)
         val uri = session.uri.trimStart('/')
 
-        if (proxyEnabled() && (uri.contains("menu.json") || uri.contains("teamplay"))) {
-            return proxy("https://teamplay.xyz/msx/menu.json")
+        // Проксируем ВСЁ, что относится к регистрации/меню TeamPlay, только когда прокси включён
+        if (proxyEnabled() && (
+                uri.contains("menu.json") ||
+                uri.contains("teamplay") ||
+                uri.contains("msx") ||
+                uri.contains("start.json")
+            )
+        ) {
+            return proxy(session)
         }
 
         val file = File(root, if (uri.isEmpty()) "widgetlist.xml" else uri)
@@ -50,21 +58,27 @@ class WebServer(
         } catch (_: Exception) {}
     }
 
-    private fun proxy(url: String): Response {
+    private fun proxy(session: IHTTPSession): Response {
         return try {
-            val req = Request.Builder().url(url).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return newFixedLengthResponse(
-                        Response.Status.INTERNAL_ERROR,
-                        MIME_PLAINTEXT,
-                        "Proxy error ${resp.code}"
-                    )
-                }
+            val path = session.uri.trimStart('/')
+            val cleanPath = path.substringAfter("teamplay/").substringAfter("msx/")
+            val target = "https://teamplay.xyz/msx/$cleanPath"
+
+            val builder = Request.Builder().url(target)
+            if (session.method == Method.POST) {
+                val postData = HashMap<String, String>()
+                session.parseBody(postData)
+                val body = postData["postData"]?.toByteArray()?.toRequestBody()
+                builder.post(body ?: ByteArray(0).toRequestBody())
+            }
+
+            client.newCall(builder.build()).execute().use { resp ->
+                val respBody = resp.body?.string() ?: ""
+                val contentType = resp.header("Content-Type") ?: "application/json"
                 newFixedLengthResponse(
                     Response.Status.OK,
-                    "application/json",
-                    resp.body?.string() ?: ""
+                    contentType,
+                    respBody
                 )
             }
         } catch (e: Exception) {
