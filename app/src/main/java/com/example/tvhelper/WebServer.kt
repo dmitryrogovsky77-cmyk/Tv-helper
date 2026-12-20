@@ -23,7 +23,9 @@ class WebServer(
                 uri.contains("menu.json") ||
                 uri.contains("teamplay") ||
                 uri.contains("msx") ||
-                uri.contains("start.json")
+                uri.contains("start.json") ||
+                uri.contains("auth") ||
+                uri.contains("code")
             )
         ) {
             return proxy(session)
@@ -60,12 +62,17 @@ class WebServer(
     private fun proxy(session: IHTTPSession): Response {
         return try {
             val path = session.uri.trimStart('/')
-            val cleanPath = path.substringAfter("teamplay/").substringAfter("msx/")
-            val target = "https://teamplay.xyz/msx/$cleanPath"
+            val cleanPath = path
+                .substringAfter("teamplay/")
+                .substringAfter("msx/")
+                .substringAfter("city/")
+            val target = "https://teamplay.city/msx/$cleanPath"
 
             val builder = Request.Builder()
                 .url(target)
                 .header("Connection", "close")
+                .header("User-Agent", "MediaStationX")
+                .header("Referer", "https://teamplay.city/")
 
             if (session.method == Method.POST) {
                 val postData = HashMap<String, String>()
